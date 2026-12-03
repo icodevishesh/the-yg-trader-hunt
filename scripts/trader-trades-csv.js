@@ -63,7 +63,9 @@ function tradesCsv(res, { name, login }) {
       : STATUS.counted;
     out.push(line([i + 1, t.ticket, t.instrument, t.type, t.lots, ist(t.open_time), ist(t.close_time), t.open_price, t.close_price, t.swap, t.commission, t.pnl, round2(cum), status]));
   });
-  const tt = res.list_totals;
+  // Since-the-start-line totals (res.totals), not the --from list's (res.list_totals): with --from
+  // earlier than the start line the list includes trades the board never counts.
+  const tt = res.totals;
   const a = res.account_activity;
   const summary = [
     ['Trader', name],
