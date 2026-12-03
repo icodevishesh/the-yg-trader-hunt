@@ -45,7 +45,7 @@ const line = (arr) => arr.map(cell).join(',');
 const STATUS = {
   counted: 'yes',
   open_at_start: 'no - already open at the start line (in balance P/L only)',
-  unpriceable: 'no - no contract size for this instrument',
+  unpriceable: 'no - the row has no instrument',
 };
 
 /** Rows of the trades CSV. Pure. */
@@ -61,7 +61,8 @@ function tradesCsv(res, { name, login }) {
       : t.status === 'unpriceable' ? STATUS.unpriceable
       : t.open_time && Date.parse(t.open_time) < startMs ? STATUS.open_at_start
       : STATUS.counted;
-    out.push(line([i + 1, t.ticket, t.instrument, t.type, t.lots, ist(t.open_time), ist(t.close_time), t.open_price, t.close_price, t.swap, t.commission, t.pnl, round2(cum), status]));
+    const sized = t.default_size ? `${status} (no contract size: price move x lots)` : status;
+    out.push(line([i + 1, t.ticket, t.instrument, t.type, t.lots, ist(t.open_time), ist(t.close_time), t.open_price, t.close_price, t.swap, t.commission, t.pnl, round2(cum), sized]));
   });
   // Since-the-start-line totals (res.totals), not the --from list's (res.list_totals): with --from
   // earlier than the start line the list includes trades the board never counts.
@@ -137,7 +138,7 @@ function flowsCsv({ ledger, trades, login, startLine, toMs, fromMs = null }) {
   }
   if (!startShown) startRow();
   out.push('', line(['Highest estimated balance right after a deposit (from the start line)', round2(peak)]));
-  out.push(line(['Note', 'Estimate only: the trade feed misses some trades, unpriceable trades are left out, and trades between two flows are not split by the minute.']));
+  out.push(line(['Note', 'Estimate only: the trade feed misses some trades, instruments without a contract size are priced as price move x lots, and trades between two flows are not split by the minute.']));
   return out.join('\n') + '\n';
 }
 

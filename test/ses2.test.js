@@ -73,10 +73,13 @@ test('tradePnl: direction, contract size, swap, out-deal flip, unknown instrumen
   assert.equal(S.tradePnl(trade({ type: 'SELL' }), cs), -10);
   assert.equal(S.tradePnl(trade({ type: 'SELL', open_time: null }), cs), 10); // MT5 out deal flips
   assert.equal(S.tradePnl(trade({ swap: -2 }), cs), 8);
-  assert.equal(S.tradePnl(trade({ instrument: 'EURUSD' }), cs), null);
+  // Not in the contract-size table: price move x lots (size 1).
+  assert.equal(S.tradePnl(trade({ instrument: 'DJIUSD' }), cs), 0.1);
+  assert.equal(Math.round(S.tradePnl(trade({ instrument: 'DJIUSD', type: 'SELL', lots: 0.5, open_price: 50983.76, close_price: 50974.14 }), cs) * 100) / 100, 4.81); // Akshay's ticket 18261697
+  assert.equal(S.tradePnl(trade({ instrument: '' }), cs), null); // no instrument at all
 });
 
-test('closedPnl: window, dedupe, open-at-entry, unpriceable', () => {
+test('closedPnl: window, dedupe, open-at-entry, default contract size, unpriceable', () => {
   const from = iso(T0);
   const to = iso(T0 + 10000);
   const cs = scoring.contractSize;
@@ -87,14 +90,17 @@ test('closedPnl: window, dedupe, open-at-entry, unpriceable', () => {
       dup, // same ticket twice -> once
       trade({ close_time: iso(T0 + 10001) }), // closed after the end
       trade({ open_time: iso(T0 - 5000), close_time: iso(T0 + 100) }), // open at entry
-      trade({ instrument: 'EURUSD' }),
+      trade({ instrument: 'DJIUSD' }), // no contract size: price move x lots = +0.1
+      trade({ instrument: '' }), // no instrument: unpriceable
     ],
     { from, to, contractSize: cs },
   );
-  assert.equal(r.closedTrades, 1);
-  assert.equal(r.pnl, 10);
+  assert.equal(r.closedTrades, 2);
+  assert.equal(Math.round(r.pnl * 100) / 100, 10.1);
   assert.equal(r.openAtEntry, 1);
-  assert.deepEqual(r.unpriceable, ['EURUSD']);
+  assert.deepEqual(r.defaultSized, ['DJIUSD']);
+  assert.deepEqual(r.unpriceable, ['UNKNOWN']);
+  assert.equal(r.unpricedTrades, 1);
 });
 
 test('ledgerSum: only success rows for that login inside the per-trader window', () => {

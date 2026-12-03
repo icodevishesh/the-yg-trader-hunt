@@ -426,7 +426,7 @@
     const src = h('p', { class: 'muted' }, srcLabel(t.pnl_source, lastFlags));
     const from = h('input', { id: 'p-from', type: 'datetime-local' });
     let state2 = { source: t.pnl_source === 'balance' ? 'balance' : 'trades' };
-    const STATUS = { counted: ['counted', 'ok'], open_at_start: ['open at start line', 'warn'], unpriceable: ['cannot price', 'bad'] };
+    const STATUS = { counted: ['counted', 'ok'], open_at_start: ['open at start line', 'warn'], unpriceable: ['no instrument', 'bad'] };
     const num2 = (n) => (n == null ? '—' : (n >= 0 ? '+' : '') + Number(n).toFixed(2));
 
     const setSource = (to) => async () => {
@@ -464,7 +464,8 @@
             ' · last trade ' + (r.account_activity.last_trade_at ? when(r.account_activity.last_trade_at) : '—') + ' · trade feed returned ' + r.account_activity.feed_trades : null,
           'Trade P/L ' + num2(r.trade_pnl) + ' (' + T.counted.count + ' trades)  vs  balance P/L ' + num2(r.balance_pnl) + '  →  difference ' + num2(r.diff) + (r.mismatch ? '  ✗ MISMATCH' : '  ✓ matches'),
           T.open_at_start.count ? 'Open at the start line: ' + T.open_at_start.count + ' trade(s), ' + num2(T.open_at_start.pnl) : null,
-          T.unpriceable.count ? 'Cannot price: ' + T.unpriceable.count + ' trade(s) on ' + T.unpriceable.instruments.join(', ') : null,
+          T.unpriceable.count ? 'Cannot price (no instrument): ' + T.unpriceable.count + ' trade(s)' : null,
+          T.default_size && T.default_size.count ? 'Priced as price move × lots (no contract size): ' + T.default_size.count + ' trade(s) on ' + T.default_size.instruments.join(', ') + ', ' + num2(T.default_size.pnl) : null,
           'Commission ' + num2(T.commission) + ' · swap ' + num2(T.swap) + ' · unexplained ' + num2(r.residual),
           r.causes.length ? '\nWhy:\n- ' + r.causes.join('\n- ') : null,
           r.scored ? '\nOn the board now: P/L ' + num2(r.scored.pnl) + ', return ' + (r.scored.return_pct == null ? '—' : r.scored.return_pct.toFixed(2) + '%') + (r.scored.flags.length ? ', flags: ' + r.scored.flags.join(', ') : '') : null,
@@ -478,7 +479,7 @@
             h('td', {}, when(x.close_time)), h('td', {}, x.ticket || '—'), h('td', {}, x.instrument || '—'), h('td', {}, x.type || '—'), h('td', {}, String(x.lots)),
             h('td', {}, (x.open_price ?? '—') + ' → ' + (x.close_price ?? '—') + (x.open_time ? '' : ' (out deal)')),
             h('td', {}, num2(x.swap)), h('td', {}, num2(x.commission)), h('td', {}, num2(x.pnl)),
-            h('td', {}, badge(STATUS[x.status][0], STATUS[x.status][1]))))))
+            h('td', {}, badge(STATUS[x.status][0], STATUS[x.status][1]), x.default_size ? badge('price move × lots', 'warn') : '')))))
           : h('p', { class: 'muted' }, 'No trades closed since ' + when(r.list_from) + '.'));
       } catch (e) { summary.textContent = ''; err.textContent = e.message; }
       finally { check.disabled = false; }

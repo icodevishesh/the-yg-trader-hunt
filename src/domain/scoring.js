@@ -30,12 +30,14 @@ function returnPct(pnl, net) {
 /**
  * P/L of one closed trade rebuilt from the feed (Elefin rows carry no `profit`).
  * Rows without open_time are MT5 "out" deals whose `type` is the closing direction.
- * Commission is the IB commission and is NOT deducted. Returns null for an unknown instrument.
+ * Commission is the IB commission and is NOT deducted. An instrument missing from the contract-size
+ * table is priced at DEFAULT_CONTRACT_SIZE (price move x lots); null only when the row has no instrument.
  */
 /**
  * Contract size for a broker symbol. Brokers add account-type tags to the base symbol
  * ("XAUUSD.P", "XAUUSDm", "#XAUUSD", "XAUUSD-ECN"): exact match first, then the longest known
- * base symbol the cleaned name starts with. Unknown instruments still return null (never guessed).
+ * base symbol the cleaned name starts with. Unknown instruments return null here; tradePnl then
+ * falls back to DEFAULT_CONTRACT_SIZE.
  */
 function contractSizeFor(instrument, contractSize) {
   const sym = String(instrument || '').toUpperCase().trim();
@@ -48,9 +50,20 @@ function contractSizeFor(instrument, contractSize) {
   return base && Number.isFinite(contractSize[base]) ? contractSize[base] : null;
 }
 
+// Organiser decision (2026-12-03): Elefin's trade rows carry no contract size, so an instrument
+// that is not in the table (DJIUSD, NDXUSD, ...) is priced on the lots column alone:
+// P/L = price move x lots (contract size 1). Such trades are reported as `defaultSized`.
+const DEFAULT_CONTRACT_SIZE = 1;
+
+/** True when the instrument is not in the contract-size table and is priced at the default size. */
+function usesDefaultSize(instrument, contractSize) {
+  return !!String(instrument || '').trim() && !Number.isFinite(contractSizeFor(instrument, contractSize));
+}
+
 function tradePnl(t, contractSize) {
-  const size = contractSizeFor(t.instrument, contractSize);
-  if (!Number.isFinite(size)) return null;
+  const known = contractSizeFor(t.instrument, contractSize);
+  const size = Number.isFinite(known) ? known : usesDefaultSize(t.instrument, contractSize) ? DEFAULT_CONTRACT_SIZE : null;
+  if (!Number.isFinite(size)) return null; // no instrument name at all
   const dir = (String(t.type).toUpperCase() === 'BUY' ? 1 : -1) * (t.open_time ? 1 : -1);
   return dir * (toNum(t.close_price) - toNum(t.open_price)) * toNum(t.lots) * size + toNum(t.swap);
 }
@@ -66,7 +79,8 @@ function closedPnl(trades, { from, to, contractSize }) {
   const seen = new Set();
   // unpricedTrades: closed in the window but no contract size -- not in pnl/closedTrades, but they
   // did close, so balance P/L (which includes them) counts them as trades.
-  const out = { pnl: 0, closedTrades: 0, openAtEntry: 0, unpriceable: [], unpricedTrades: 0 };
+  // defaultSized: instruments priced at DEFAULT_CONTRACT_SIZE (not in the table).
+  const out = { pnl: 0, closedTrades: 0, openAtEntry: 0, unpriceable: [], unpricedTrades: 0, defaultSized: [] };
   for (const tr of trades) {
     const id = tr.trade_ticket_id ?? tr.ticket ?? tr.id;
     if (id !== undefined) {
@@ -85,6 +99,10 @@ function closedPnl(trades, { from, to, contractSize }) {
       if (!out.unpriceable.includes(inst)) out.unpriceable.push(inst);
       out.unpricedTrades += 1;
       continue;
+    }
+    if (usesDefaultSize(tr.instrument, contractSize)) {
+      const inst = String(tr.instrument).toUpperCase();
+      if (!out.defaultSized.includes(inst)) out.defaultSized.push(inst);
     }
     out.pnl += p;
     out.closedTrades += 1;
@@ -187,4 +205,4 @@ function rankByCategory(rows, categories) {
   return out;
 }
 
-module.exports = { BLOCKING_FLAGS, round2, categoryFor, netCapital, returnPct, tradePnl, closedPnl, ledgerSum, reconcile, compareRows, rankByCategory, applyPnlFix, contractSizeFor, accountActivity };
+module.exports = { BLOCKING_FLAGS, DEFAULT_CONTRACT_SIZE, usesDefaultSize, round2, categoryFor, netCapital, returnPct, tradePnl, closedPnl, ledgerSum, reconcile, compareRows, rankByCategory, applyPnlFix, contractSizeFor, accountActivity };

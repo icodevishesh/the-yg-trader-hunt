@@ -1,6 +1,6 @@
 'use strict';
 
-const { round2, tradePnl, ledgerSum, accountActivity } = require('./scoring');
+const { round2, tradePnl, ledgerSum, accountActivity, usesDefaultSize, DEFAULT_CONTRACT_SIZE } = require('./scoring');
 
 /*
  * P/L check for one trader (admin "Check closed trades"). Pure.
@@ -17,7 +17,9 @@ const num = (v) => (v === null || v === undefined || v === '' ? 0 : Number(v) ||
  * Every trade closed inside [fromMs, toMs], each with its rebuilt P/L and how scoring treats it:
  *   counted        opened after the start line (or an MT5 "out" deal): in the trade P/L
  *   open_at_start  already open at the start line: NOT in the trade P/L, but in the balance
- *   unpriceable    no contract size for the instrument: P/L unknown
+ *   unpriceable    the row has no instrument: P/L unknown
+ * An instrument missing from the contract-size table is priced as price move x lots and marked
+ * `default_size: true` (it is still counted / open_at_start as above).
  */
 function tradeBreakdown(trades, { fromMs, toMs, contractSize }) {
   const seen = new Set();
@@ -45,6 +47,7 @@ function tradeBreakdown(trades, { fromMs, toMs, contractSize }) {
       commission: round2(num(tr.broker_commission) + num(tr.commission)),
       pnl: pnl === null ? null : round2(pnl),
       status,
+      default_size: pnl !== null && usesDefaultSize(tr.instrument, contractSize),
     });
   }
   rows.sort((a, b) => ms(a.close_time) - ms(b.close_time));
@@ -54,6 +57,7 @@ function tradeBreakdown(trades, { fromMs, toMs, contractSize }) {
     totals: {
       counted: { count: rows.filter((r) => r.status === 'counted').length, pnl: sum('counted') },
       open_at_start: { count: rows.filter((r) => r.status === 'open_at_start').length, pnl: sum('open_at_start') },
+      default_size: { count: rows.filter((r) => r.default_size).length, pnl: round2(rows.filter((r) => r.default_size).reduce((s, r) => s + r.pnl, 0)), instruments: [...new Set(rows.filter((r) => r.default_size).map((r) => r.instrument))] },
       unpriceable: { count: rows.filter((r) => r.status === 'unpriceable').length, instruments: [...new Set(rows.filter((r) => r.status === 'unpriceable').map((r) => r.instrument))] },
       commission: round2(rows.reduce((s, r) => s + r.commission, 0)),
       swap: round2(rows.reduce((s, r) => s + r.swap, 0)),
@@ -81,7 +85,8 @@ function pnlCheck({ account, trades, ledger, startLine, nowMs, contractSize, tol
   const causes = [];
   const t = atStart.totals;
   if (t.open_at_start.count) causes.push(`${t.open_at_start.count} trade(s) were already open at the start line and closed after it: ${t.open_at_start.pnl >= 0 ? '+' : ''}${t.open_at_start.pnl} is in the balance but not in the trade P/L.`);
-  if (t.unpriceable.count) causes.push(`${t.unpriceable.count} trade(s) on ${t.unpriceable.instruments.join(', ')} cannot be priced (no contract size), so the trade P/L misses them.`);
+  if (t.unpriceable.count) causes.push(`${t.unpriceable.count} trade(s) have no instrument and cannot be priced, so the trade P/L misses them.`);
+  if (t.default_size.count) causes.push(`${t.default_size.count} trade(s) on ${t.default_size.instruments.join(', ')} have no contract size in the table, so they are priced as price move x lots (contract size ${DEFAULT_CONTRACT_SIZE}): ${t.default_size.pnl >= 0 ? '+' : ''}${t.default_size.pnl}. If the broker's contract size differs, this part is off.`);
   if (t.commission) causes.push(`Commission on these trades totals ${t.commission}; the trade P/L does not deduct commission.`);
   // Elefin's account record (counter + last trade time) against the trade feed.
   const act = accountActivity(account, startLine);

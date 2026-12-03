@@ -133,6 +133,8 @@ function scoreTrader({ trader, baseline, account, summary, flows, overrides = nu
   if (ret === null) reasons.push('invalid_net_capital');
   if (closedTrades < 1) reasons.push('no_closed_trade');
   if (summary.unpriceable.length && !has(ov.closed_pnl) && !fromBalance) flags.push('pnl_unpriceable');
+  // Informational: trades on an instrument missing from the contract-size table, priced as price move x lots.
+  if ((summary.defaultSized || []).length && !has(ov.closed_pnl)) flags.push('contract_size_default');
   if (rec.mismatch) flags.push('pnl_mismatch');
   if (fromBalance) flags.push('pnl_from_balance'); // informational, never blocks a prize
   if (autoFixed) flags.push('pnl_auto_fixed'); // informational: switched by the auto fix this run
@@ -169,6 +171,7 @@ function scoreTrader({ trader, baseline, account, summary, flows, overrides = nu
     closed_trades: closedTrades,
     reconcile_diff: rec.diff,
     unpriceable: summary.unpriceable,
+    default_sized: summary.defaultSized || [],
     eligible,
     winner_eligible: eligible && !flags.some((f) => blocking.includes(f)),
     reasons,

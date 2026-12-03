@@ -4,9 +4,10 @@ const { closedPnl, rankByCategory } =require('../domain/scoring');
 const { decideBaseline } = require('../domain/baseline');
 const { scoreTrader, scoreManualFull, applyBaselineOverrides, ledgerFlows } = require('../domain/entry');
 
-// Bump when closed-trade pricing changes (2: broker-suffixed symbols, unpricedTrades) so every
-// cached summary is rebuilt once instead of waiting for the trader's next trade.
-const TRADE_CACHE_V = 2;
+// Bump when closed-trade pricing changes (2: broker-suffixed symbols, unpricedTrades; 3: instruments
+// missing from the contract-size table priced as price move x lots) so every cached summary is
+// rebuilt once instead of waiting for the trader's next trade.
+const TRADE_CACHE_V = 3;
 // The trade feed can lag the account's trade counter by hours (seen 2026-11-25: 39 trades appeared
 // in the feed long after they closed). A summary fetched less than this long after the last trade
 // is re-fetched on the next run.

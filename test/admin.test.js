@@ -647,20 +647,23 @@ test('pnlCheck: lists closed trades since the start line and explains the gap to
   const trades = [
     xau({ trade_ticket_id: 'a', open_time: iso(S + 1000), close_time: iso(S + 5000), open_price: 100, close_price: 102 }), // +20 counted
     xau({ trade_ticket_id: 'b', open_time: iso(S - 9000), close_time: iso(S + 7000), open_price: 100, close_price: 97 }), // -30 open at start
-    { trade_ticket_id: 'c', instrument: 'EURUSD', type: 'BUY', lots: 1, open_time: iso(S + 1000), close_time: iso(S + 8000), open_price: 1, close_price: 1.1 }, // unpriceable
+    { trade_ticket_id: 'c', instrument: 'EURUSD', type: 'BUY', lots: 1, open_time: iso(S + 1000), close_time: iso(S + 8000), open_price: 1, close_price: 1.1 }, // no contract size: price move x lots = +0.1
     xau({ trade_ticket_id: 'd', open_time: iso(S - 9000), close_time: iso(S - 1000), open_price: 100, close_price: 200 }), // closed before: not listed
   ];
   const ledger = [{ login: '9', type: 'deposit', amount: 100, created_at: iso(S + 2000) }];
   const account = { login: '9', balance: 600, equity: 600 };
   const r = pnlCheck({ account, trades, ledger, startLine: { captured_at: iso(S), balance_start: 500 }, nowMs: N, contractSize: cfg.scoring.contractSize, toleranceUsd: 1 });
   assert.equal(r.trades.length, 3);
-  assert.deepEqual(r.trades.map((x) => x.status), ['counted', 'open_at_start', 'unpriceable']);
-  assert.equal(r.trade_pnl, 20);
+  assert.deepEqual(r.trades.map((x) => x.status), ['counted', 'open_at_start', 'counted']);
+  assert.deepEqual(r.trades.map((x) => x.default_size), [false, false, true]);
+  assert.equal(r.trades[2].pnl, 0.1); // (1.1 - 1) x 1 lot x size 1
+  assert.equal(r.trade_pnl, 20.1);
   assert.equal(r.balance_pnl, 0); // 600 - 500 - 100
-  assert.equal(r.diff, -20);
+  assert.equal(r.diff, -20.1);
   assert.equal(r.mismatch, true);
   assert.equal(r.totals.open_at_start.pnl, -30);
-  assert.equal(r.residual, 10); // -20 - (-30): the unpriceable EURUSD trade
+  assert.deepEqual(r.totals.default_size, { count: 1, pnl: 0.1, instruments: ['EURUSD'] });
+  assert.equal(r.residual, 9.9); // -20.1 - (-30)
   assert.ok(r.causes.some((c) => /already open at the start line/.test(c)));
   assert.ok(r.causes.some((c) => /EURUSD/.test(c)));
 });
@@ -1057,13 +1060,13 @@ function describeFeed() {
     assert.deepEqual(calls, ['t']); // re-fetched
     assert.equal(row.closed_trades, 1);
     assert.equal(row.pnl, 10);
-    assert.equal(row.trade_cache.v, 2);
+    assert.equal(row.trade_cache.v, 3);
   });
 
   test('trade cache: a current, settled summary is reused (no feed call)', async () => {
     const summary = { pnl: 10, closedTrades: 1, openAtEntry: 0, unpriceable: [], unpricedTrades: 0 };
     // Fetched 7 h after the last trade: past the 6 h settle time.
-    const prev = { email: 't@x.com', trade_cache: { v: 2, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
+    const prev = { email: 't@x.com', trade_cache: { v: 3, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
     const { row, calls } = await runOne({ account: acct({ balance: 210, equity: 210, trades: 5, last_trade_at: iso(at + 6000) }), baseline: { ...base, trades_start: 4 }, prev, nowMs: at + 8 * 3600000 });
     assert.deepEqual(calls, []);
     assert.equal(row.pnl, 10);
@@ -1072,7 +1075,7 @@ function describeFeed() {
   test('no trades_start and no estimate yet: one fresh fetch even with a settled cache, then the cache is reused', async () => {
     const t = { trade_ticket_id: 'A', instrument: 'XAUUSD', type: 'BUY', lots: 0.1, open_time: iso(at + 1000), close_time: iso(at + 2000), open_price: 100, close_price: 101, swap: 0 };
     const summary = { pnl: 0, closedTrades: 0, openAtEntry: 0, unpriceable: [], unpricedTrades: 0 }; // stale: feed had not caught up
-    const prev = { email: 't@x.com', captured_at: iso(at), trade_cache: { v: 2, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
+    const prev = { email: 't@x.com', captured_at: iso(at), trade_cache: { v: 3, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
     const a = { balance: 210, equity: 210, trades: 5, last_trade_at: iso(at + 2000) };
     const r1 = await runOne({ account: acct(a), rows: [t], prev, nowMs: at + 8 * 3600000 });
     assert.deepEqual(r1.calls, ['t']);
@@ -1084,14 +1087,14 @@ function describeFeed() {
 
   test('trade cache: a summary fetched under 6 h after the last trade is re-fetched (the feed backfills late)', async () => {
     const summary = { pnl: 10, closedTrades: 1, openAtEntry: 0, unpriceable: [], unpricedTrades: 0 };
-    const prev = { email: 't@x.com', trade_cache: { v: 2, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 3600000), summary } };
+    const prev = { email: 't@x.com', trade_cache: { v: 3, acct_trades: 5, captured_at: iso(at), fetched_at: iso(at + 3600000), summary } };
     const { calls } = await runOne({ account: acct({ balance: 210, equity: 210, trades: 5, last_trade_at: iso(at + 6000) }), prev, nowMs: at + 2 * 3600000 });
     assert.deepEqual(calls, ['t']);
   });
 
   test('trade cache: re-fetched when the counter shows more trades than the cached summary', async () => {
     const summary = { pnl: 10, closedTrades: 1, openAtEntry: 0, unpriceable: [], unpricedTrades: 0 };
-    const prev = { email: 't@x.com', trade_cache: { v: 2, acct_trades: 13, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
+    const prev = { email: 't@x.com', trade_cache: { v: 3, acct_trades: 13, captured_at: iso(at), fetched_at: iso(at + 7 * 3600000), summary } };
     const { calls, row } = await runOne({ account: acct({ balance: 210, equity: 210, trades: 13, last_trade_at: iso(at + 6000) }), baseline: { ...base, trades_start: 10 }, prev, nowMs: at + 9 * 3600000 });
     assert.deepEqual(calls, ['t']); // 3 since the start line, 1 cached
     assert.equal(row.closed_trades, 3);
