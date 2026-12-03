@@ -51,10 +51,17 @@ const STATUS = {
 /** Rows of the trades CSV. Pure. */
 function tradesCsv(res, { name, login }) {
   const out = [line(['#', 'ticket', 'instrument', 'type', 'lots', 'open_time_ist', 'close_time_ist', 'open_price', 'close_price', 'swap', 'commission_ib', 'pnl', 'cumulative_pnl', 'in_trade_pnl'])];
+  const startMs = Date.parse(res.start_line.captured_at);
   let cum = 0;
   res.trades.forEach((t, i) => {
     cum += t.pnl || 0;
-    out.push(line([i + 1, t.ticket, t.instrument, t.type, t.lots, ist(t.open_time), ist(t.close_time), t.open_price, t.close_price, t.swap, t.commission, t.pnl, round2(cum), STATUS[t.status] || t.status]));
+    // With --from before the start line, the list's own status is relative to --from: re-label by the real start line.
+    const closedMs = Date.parse(t.close_time);
+    const status = closedMs < startMs ? 'no - closed before the start line'
+      : t.status === 'unpriceable' ? STATUS.unpriceable
+      : t.open_time && Date.parse(t.open_time) < startMs ? STATUS.open_at_start
+      : STATUS.counted;
+    out.push(line([i + 1, t.ticket, t.instrument, t.type, t.lots, ist(t.open_time), ist(t.close_time), t.open_price, t.close_price, t.swap, t.commission, t.pnl, round2(cum), status]));
   });
   const tt = res.list_totals;
   const a = res.account_activity;
@@ -87,33 +94,48 @@ function tradesCsv(res, { name, login }) {
   return out.join('\n') + '\n';
 }
 
-/** Rows of the flows CSV: every deposit/withdrawal (any status) with the estimated balance. Pure. */
-function flowsCsv({ ledger, trades, login, startLine, toMs }) {
+/**
+ * Rows of the flows CSV: every deposit/withdrawal (any status) from `fromMs` (default: the start
+ * line), with the balance estimated around the start line's known balance:
+ *   est(t) = balance_start + (flows up to t - flows up to start) + (trade P/L up to t - up to start)
+ * so rows before the start line are worked backwards from it. Pure.
+ */
+function flowsCsv({ ledger, trades, login, startLine, toMs, fromMs = null }) {
   const startMs = Date.parse(startLine.captured_at);
+  const from = fromMs === null ? startMs : Math.min(fromMs, startMs);
+  const isDep = (r) => String(r.type).toLowerCase() === 'deposit';
+  const ok = (r) => String(r.status || 'success').toLowerCase() === 'success';
   const flows = ledger
-    .filter((r) => String(r.login) === String(login))
+    .filter((r) => String(r.login) === String(login) && ['deposit', 'withdrawal'].includes(String(r.type).toLowerCase()))
     .filter((r) => {
       const at = Date.parse(r.created_at);
-      return at >= startMs && at <= toMs;
+      return at >= from && at <= toMs;
     })
     .sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at));
-  // Trades closed since the start line that move the balance (priced ones only).
+  // Trades that move the balance (priced ones only).
   const priced = trades.filter((t) => t.pnl !== null && t.status !== 'unpriceable').map((t) => ({ at: Date.parse(t.close_time), pnl: t.pnl }));
-  const out = [line(['created_ist', 'updated_ist', 'id', 'type', 'status', 'amount_usd', 'payment_method', 'paid_amount', 'paid_currency', 'net_flow_so_far', 'feed_trade_pnl_so_far', 'est_balance_after'])];
-  let net = 0;
-  let peak = Number(startLine.balance_start);
+  const F = (x) => flows.filter((r) => ok(r) && Date.parse(r.created_at) <= x).reduce((s, r) => s + (isDep(r) ? 1 : -1) * (Number(r.amount) || 0), 0);
+  const P = (x) => priced.filter((t) => t.at <= x).reduce((s, t) => s + t.pnl, 0);
+  const bal0 = Number(startLine.balance_start);
+  const est = (x) => round2(bal0 + F(x) - F(startMs) + P(x) - P(startMs));
+  const out = [line(['time_ist', 'updated_ist', 'id', 'type', 'status', 'amount_usd', 'payment_method', 'paid_amount', 'paid_currency', 'net_flow_from_start_line', 'feed_trade_pnl_from_start_line', 'est_balance_after'])];
+  let peak = bal0;
+  let startShown = false;
+  const startRow = () => out.push(line([ist(startLine.captured_at), '', '', 'START LINE', '', '', '', '', '', 0, 0, round2(bal0)]));
   for (const r of flows) {
     const at = Date.parse(r.created_at);
-    const ok = String(r.status || 'success').toLowerCase() === 'success';
+    if (!startShown && at > startMs) {
+      startRow();
+      startShown = true;
+    }
     const amt = Number(r.amount) || 0;
-    if (ok) net += String(r.type).toLowerCase() === 'deposit' ? amt : -amt;
-    const tp = priced.filter((t) => t.at <= at).reduce((s, t) => s + t.pnl, 0);
-    const est = round2(Number(startLine.balance_start) + net + tp);
-    if (ok && String(r.type).toLowerCase() === 'deposit') peak = Math.max(peak, est);
-    out.push(line([ist(r.created_at), ist(r.updated_at), r.id, r.type, r.status, amt, r.payment_method, r.paid_amount, r.paid_currency, round2(net), round2(tp), est]));
+    const e = est(at);
+    if (ok(r) && isDep(r) && at >= startMs) peak = Math.max(peak, e);
+    out.push(line([ist(r.created_at), ist(r.updated_at), r.id, r.type, r.status, amt, r.payment_method, r.paid_amount, r.paid_currency, round2(F(at) - F(startMs)), round2(P(at) - P(startMs)), e]));
   }
-  out.push('', line(['Highest estimated balance right after a deposit', round2(peak)]));
-  out.push(line(['Note', 'Estimate only: the trade feed misses some trades, and trades between two flows are not split by the minute.']));
+  if (!startShown) startRow();
+  out.push('', line(['Highest estimated balance right after a deposit (from the start line)', round2(peak)]));
+  out.push(line(['Note', 'Estimate only: the trade feed misses some trades, unpriceable trades are left out, and trades between two flows are not split by the minute.']));
   return out.join('\n') + '\n';
 }
 
@@ -142,7 +164,9 @@ async function main() {
   if (!tr.ok) throw new Error('Elefin trades lookup failed: ' + tr.error);
   const ledger = [];
   for (const type of ['deposit', 'withdrawal']) {
-    const r = await elefin.getTransactions(type, { from: new Date(startMs).toISOString(), to: nowIso });
+    // From --from when it is earlier, so money moved before the start line is listed too. The
+    // P/L check below only counts flows after the start line, whatever the range fetched.
+    const r = await elefin.getTransactions(type, { from: new Date(earliest).toISOString(), to: nowIso });
     if (!r.ok) throw new Error(`Elefin ${type} lookup failed: ${r.error}`);
     ledger.push(...r.rows);
   }
@@ -154,7 +178,7 @@ async function main() {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   // BOM so Excel opens the file as UTF-8.
   fs.writeFileSync(out, '﻿' + tradesCsv(res, { name: trader.name, login: trader.wallet_id }));
-  fs.writeFileSync(flowsOut, '﻿' + flowsCsv({ ledger, trades: res.trades, login: trader.wallet_id, startLine: b, toMs: nowMs }));
+  fs.writeFileSync(flowsOut, '﻿' + flowsCsv({ ledger, trades: res.trades, login: trader.wallet_id, startLine: b, toMs: nowMs, fromMs: earliest }));
 
   console.log(`${trader.name} (${trader.wallet_id}): ${res.trades.length} trades, trade P/L ${res.trade_pnl}, balance P/L ${res.balance_pnl}, gap ${res.diff}`);
   console.log(`Elefin counter ${res.account_activity.trades_counter}; feed trades since start ${res.account_activity.feed_trades}`);
