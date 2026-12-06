@@ -695,7 +695,7 @@
     const blocked = r.status === 'locked' || needs;
     const btn = h('button', { type: 'button', class: 'danger', disabled: done || busy || blocked, on: { click: async () => {
       err.textContent = '';
-      const msg = 'Finalize "' + ROUND_LABEL[round] + '"?\n\nThis scores it one last time, marks the winner and stops updating every trader in this round. It cannot be undone from this panel.';
+      const msg = 'Finalize "' + ROUND_LABEL[round] + '"?\n\nAfter the end time this locks in the board as it stood at the end (before the end it scores one last time), marks the winner and stops updating every trader in this round. It cannot be undone from this panel.';
       if (!window.confirm(msg)) return;
       try {
         await api('/rounds/' + round + '/finalize', { method: 'POST', body: { confirm: true, reason: reason.value } });

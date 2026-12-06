@@ -53,6 +53,15 @@ async function runScoring({ store, elefin, cfg, nowMs = Date.now(), finalize = f
   // end, stop polling Elefin until an admin finalizes, which is the only thing that closes the board.
   const endIso = new Date(comp.endMs).toISOString();
   if (!finalize && nowMs >= comp.endMs && current && current.window_end === endIso) return { skipped: 'awaiting_finalize' };
+  // Finalizing after the end when the board already reached it: lock in that board as it stands.
+  // Re-scoring now would read today's balances, so for balance-P/L rows anything after the end
+  // (trades, deposits, withdrawals) would leak into the final result.
+  if (finalize && nowMs >= comp.endMs && current && current.window_end === endIso) {
+    const { _id, ...board } = current;
+    const at = new Date(nowMs).toISOString();
+    await store.publish(cohort, { ...board, competition_over: true, finalized_at: at, finalized_from: 'end_board' });
+    return { published: true, final: true, stats: board.stats, from_end_board: true };
+  }
 
   const isFinal = finalize;
   const windowEnd = new Date(Math.min(nowMs, comp.endMs)).toISOString();

@@ -9,7 +9,8 @@ const { applyPnlFix, compareRows } = require('../domain/scoring');
  *   week2  "Beat YG Sir" (cohort "<cohort>-w2"): ONE board with the four week-1 category
  *          winners plus YG Sir, all added by an admin. Dates come from .env (WEEK2_START/END).
  *
- * Finalizing a round scores it one last time up to "now", works out the winner(s), and closes the
+ * Finalizing a round scores it one last time up to "now" -- or, once the end has passed and the
+ * board already reached it, locks in that end-of-round board (see runScoring) -- works out the winner(s), and closes the
  * board: from then on that round's traders are never refreshed again.
  */
 

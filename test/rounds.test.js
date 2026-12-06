@@ -173,6 +173,35 @@ test('after week 1 is finalized its traders are never updated again; finalizing 
   await assert.rejects(rounds.start('week1', 'elevana'), (e) => e.code === 'already_finalized');
 });
 
+test('finalize after the end locks in the end-of-competition board: no re-scoring, later balance changes ignored', async () => {
+  const store = await weekOneReady();
+  const END = cfg.competition.endMs;
+  // A pass after the end reaches the end (window capped): trader 1 wins at +$10.
+  const atEnd = fakeElefin(store, { winners: ['1'], since: T0 + 2000 });
+  await runSafely('t', { store, client: atEnd, cfg, nowMs: END + 60000, rounds: roundsFor(store, atEnd, END + 60000) });
+  assert.equal(store.current.get('ses-2').window_end, iso(END));
+  const before = store.current.get('ses-2').categories.bronze.entries[0];
+
+  // Days later trader 1's balance has dropped (traded after the end); trader 2's has jumped.
+  const later = {
+    ...fakeElefin(store),
+    getAccount: async (login) => { store.calls.accounts.push(String(login)); return { ok: true, account: acct(Number(login), login === '1' ? { balance: 50, equity: 50, trades: 3 } : { balance: 900, equity: 900, trades: 5 }) }; },
+  };
+  store.calls.accounts.length = 0;
+  const rounds = roundsFor(store, later, END + 2 * 86400000);
+  await rounds.start('week1', 'elevana', { background: false });
+
+  const doc = await rounds.state('week1');
+  assert.equal(doc.status, 'finalized');
+  assert.equal(doc.winners.bronze.email, 't1@x.com');
+  assert.equal(doc.winners.bronze.pnl, before.pnl);
+  assert.equal(doc.window_end, iso(END));
+  assert.deepEqual(store.calls.accounts, []); // nothing re-read from Elefin
+  const board = store.current.get('ses-2');
+  assert.equal(board.competition_over, true);
+  assert.equal(board.finalized_from, 'end_board');
+});
+
 test('a failed finalize leaves the round retryable and the board open', async () => {
   const store = await weekOneReady();
   const broken = { ...fakeElefin(store), getTransactions: async () => ({ ok: false, error: 'elefin down' }) };
