@@ -30,6 +30,11 @@
   input::placeholder { color: #6c7a72; }
   input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #c6fb3e; outline-offset: 2px; }
   ::selection { background: #c6fb3e; color: #0c0e0d; }
+  .yg-hanging-wrap { position: relative; grid-column: 1 / -1; display: flex; justify-content: center; padding: 0 16px 16px; border-bottom: 2px solid #232925; z-index: 15; }
+  @media (min-width: 1080px) {
+    .yg-hanging-wrap { position: absolute; top: 0; left: 50%; transform: translateX(-50%); grid-column: auto; padding: 0; border-bottom: 0; pointer-events: none; }
+    .yg-hanging-wrap > * { pointer-events: auto; }
+  }
 </style>
 </helmet>
 
@@ -47,7 +52,8 @@
     <a href="https://partners.elefin.com/go/YASH" target="_blank" rel="noopener" style="display: flex; align-items: center; background: #c6fb3e; color: #0c0e0d; padding: 16px 28px; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; border-left: 2px solid #3a423d;" style-hover="background: #d6ff6b; color: #0c0e0d;">Open Elefin account →</a>
   </header>
 
-  <section id="top" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); border-bottom: 2px solid #3a423d;">
+  <section id="top" style="position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); border-bottom: 2px solid #3a423d;">
+    <div id="hanging-card-root" class="yg-hanging-wrap"></div>
     <div style="padding: 56px 28px; border-right: 2px solid #232925; display: flex; flex-direction: column; gap: 28px;">
       <div style="display: flex; flex-wrap: wrap; gap: 8px;">
         <span style="background: #c6fb3e; color: #0c0e0d; padding: 5px 10px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em;">Season Two</span>
@@ -529,5 +535,6 @@ class Component extends DCLogic {
   else start();
 })();
 </script>
+<script src="/assets/hanging-card.js"></script>
 </body>
 </html>

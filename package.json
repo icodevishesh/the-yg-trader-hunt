@@ -26,9 +26,14 @@
   },
   "homepage": "https://github.com/icodevishesh/the-yg-trader-hunt#readme",
   "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "dotenv": "^16.4.7",
     "express": "^4.22.2",
+    "lightswind": "^3.2.5",
+    "lucide-react": "^1.88.0",
     "mongodb": "^6.12.0",
-    "node-cron": "^3.0.3"
+    "node-cron": "^3.0.3",
+    "tailwind-merge": "^2.6.2"
   }
 }
